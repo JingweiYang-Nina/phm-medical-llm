@@ -1,165 +1,168 @@
-# PHM 私人健康管家：基于 Qwen3.5-4B 的医学报告解读与健康建议
+# PHM Personal Health Manager: Lab Report Interpretation and Health Advice with Qwen3.5-4B
 
-## 项目概述
+**English** | [中文](README.zh-CN.md)
 
-PHM（Personal Health Manager）是一个大模型微调与部署项目。以 Qwen3.5-4B 为基座，用 LoRA 分别微调了一个**多模态模型**（识别化验单中的异常指标）和一个**文本模型**（根据异常指标生成健康建议），用 vLLM 部署推理服务，并通过 FastAPI + Web 页面串成完整流程：上传化验单图片 → 识别异常指标 → 生成健康建议。
+## Overview
+
+PHM (Personal Health Manager) is an LLM fine-tuning and deployment project. Starting from Qwen3.5-4B, two models were fine-tuned separately with LoRA: a **vision-language (VL) model** that identifies abnormal indicators in lab report images, and a **text model** that generates health advice from those indicators. Both are served with vLLM and connected through FastAPI and a web page into one pipeline: upload a lab report image → identify abnormal indicators → generate health advice.
+
+> Note: the training data is Chinese (cMedQA2 and Alibaba Tianchi lab reports), so the models take Chinese input and answer in Chinese.
 
 ```mermaid
 graph LR
-    A[用户] --> B[Web 页面]
-    B --> C[FastAPI 医疗报告服务]
+    A[User] --> B[Web page]
+    B --> C[FastAPI report service]
 
-    subgraph "推理服务（vLLM）"
-        D[Qwen3.5-4B 多模态模型<br/>端口 8001]
-        E[Qwen3.5-4B 文本模型<br/>端口 8000]
+    subgraph "Inference (vLLM)"
+        D[Qwen3.5-4B VL model<br/>port 8001]
+        E[Qwen3.5-4B text model<br/>port 8000]
     end
 
-    C -->|1. 化验单图片| D
-    D --> H[图像分析结果]
-    H -->|2. 异常指标| C
-    C -->|3. 异常指标| E
-    E --> I[健康建议结果]
-    I -->|4. 健康建议| C
+    C -->|1. Lab report image| D
+    D --> H[Image analysis result]
+    H -->|2. Abnormal indicators| C
+    C -->|3. Abnormal indicators| E
+    E --> I[Health advice]
+    I -->|4. Health advice| C
     C --> B
 
-    subgraph "训练数据"
-        K[天池化验单图片<br/>162 张]
-        J[cMedQA2 医患问答<br/>约 12 万条]
+    subgraph "Training data"
+        K[Tianchi lab report images<br/>162 images]
+        J[cMedQA2 doctor–patient Q&A<br/>~120k pairs]
     end
 
-    K -.LoRA 微调.-> D
-    J -.LoRA 微调.-> E
+    K -.LoRA fine-tuning.-> D
+    J -.LoRA fine-tuning.-> E
 ```
 
-## 技术栈
+## Tech Stack
 
-| 环节 | 工具 |
+| Stage | Tools |
 |---|---|
-| 基座模型 | Qwen3.5-4B |
-| 微调 | Unsloth + LoRA（r=32），TRL SFTTrainer |
-| 评估 | EvalScope（ROUGE / BLEU） |
-| 推理部署 | vLLM 0.19（OpenAI 兼容接口） |
-| 服务与前端 | FastAPI + 原生 HTML/CSS/JavaScript |
-| 训练与部署硬件 | AutoDL：RTX 5090 32GB（训练、评估）、RTX PRO 6000 96GB（双模型部署） |
+| Base model | Qwen3.5-4B |
+| Fine-tuning | Unsloth + LoRA (r=32), TRL SFTTrainer |
+| Evaluation | EvalScope (ROUGE / BLEU) |
+| Inference | vLLM 0.19 (OpenAI-compatible API) |
+| Service and front end | FastAPI + plain HTML/CSS/JavaScript |
+| Hardware | AutoDL: RTX 5090 32GB (training, evaluation), RTX PRO 6000 96GB (dual-model serving) |
 
-## 目录结构
+## Directory Structure
 
 ```
 phm-medical-llm/
-├── 1-training/                          # 1-training: 模型训练与评估
-│   ├── 1-prototype-image/         # 原型设计截图
-│   ├── 2-prepare-dataset/        # 数据集准备
-│   │   ├── prepare_dataset.py    # 原始数据集处理
+├── 1-training/                    # Model training and evaluation
+│   ├── 1-prototype-image/         # Prototype screenshots
+│   ├── 2-prepare-dataset/         # Dataset preparation
+│   │   ├── prepare_dataset.py     # Raw dataset processing
 │   │   ├── convert_to_evalscope_format.py
-│   │   └── split_dataset.py      # 数据集划分
-│   ├── 3-eval-llm/               # LLM 模型评估
-│   │   ├── 1-eval/               # EvalScope 评估
-│   │   ├── 2-vllm/               # vLLM 推理服务
-│   │   └── 3-app/                # 评估结果查看
-│   ├── 4-train-llm/              # LLM 微调训练
-│   ├── 5-train-vl/               # VL 多模态微调训练
-│   └── 6-vllm-vl/                # VL 模型验证
+│   │   └── split_dataset.py       # Train/test split
+│   ├── 3-eval-llm/                # LLM evaluation
+│   │   ├── 1-eval/                # EvalScope evaluation
+│   │   ├── 2-vllm/                # vLLM inference server
+│   │   └── 3-app/                 # Evaluation result viewer
+│   ├── 4-train-llm/               # Text model fine-tuning
+│   ├── 5-train-vl/                # VL model fine-tuning
+│   └── 6-vllm-vl/                 # VL model validation
 │
-└── 2-serving/                          # 2-serving: 服务部署与应用
-    ├── 1-launch-vllm/            # vLLM 服务启动脚本
-    ├── 2-validation/             # 模型验证
-    │   └── test-img/             # 测试图像
-    └── 3-service/                # 医学检测报告解读服务
-        ├── v1/                   # 基础文件上传版本
-        ├── v2/                   # Base64 图像传输版本
-        ├── v3/                   # vLLM 集成版本
-        └── v4/                   # 完整 Web UI 版本
+└── 2-serving/                     # Deployment and application
+    ├── 1-launch-vllm/             # vLLM launch scripts
+    ├── 2-validation/              # Model validation
+    │   └── test-img/              # Test images
+    └── 3-service/                 # Lab report interpretation service
+        ├── v1/                    # Basic file upload
+        ├── v2/                    # Base64 image transfer
+        ├── v3/                    # vLLM integration
+        └── v4/                    # Full web UI
 ```
 
-## 核心功能
+## Core Features
 
-### 1. 医学报告图像分析 (VL 模型)
+### 1. Lab Report Image Analysis (VL model)
 
-输入医学检测报告图像，自动识别异常指标：
+Takes a lab report image and identifies abnormal indicators automatically:
 
 ```
-输入: 医学检测报告图片
+Input: lab report image
     │
     ▼
-VL 模型分析图像
+VL model analyses the image
     │
     ▼
-输出: "检测到以下异常指标：..." 
+Output: "The following abnormal indicators were detected: ..."
 ```
 
-### 2. 健康问答 (LLM 模型)
+### 2. Health Q&A (text model)
 
-基于 cMedQA2 医患问答数据微调健康相关问题：
+Fine-tuned on cMedQA2 doctor–patient Q&A to answer health questions:
 
 ```
-输入: "我肚子疼是怎么回事？"
+Input: "Why does my stomach hurt?"
     │
     ▼
-LLM 健康顾问
+LLM health adviser
     │
     ▼
-输出: "根据您描述的症状，可能的原因包括..."
+Output: "Based on the symptoms you describe, possible causes include..."
 ```
 
-### 3. 完整分析流程
+### 3. End-to-End Analysis
 
-结合 VL 和 LLM 模型，提供完整的健康分析服务：
+The VL and text models together provide a complete health analysis:
 
-1. 用户上传医学报告图片
-2. VL 模型识别异常指标
-3. LLM 基于异常指标生成健康建议
-4. 返回完整的分析报告
+1. The user uploads a lab report image
+2. The VL model identifies abnormal indicators
+3. The text model generates health advice from those indicators
+4. A full analysis report is returned
 
-## 微调效果
+## Fine-Tuning Results
 
-### 文本模型（cMedQA2 测试集，256 条）
+### Text model (cMedQA2 test set, 256 samples)
 
-| 指标 | 微调前 | 微调后 | 变化 |
+| Metric | Before | After | Change |
 |---|---|---|---|
-| ROUGE-L-F | 0.0178 | **0.1529** | ↑ 约 8.6 倍 |
-| ROUGE-L-P | 0.0092 | 0.1752 | ↑ 约 19 倍 |
-| ROUGE-L-R | 0.3930 | 0.1922 | ↓（回答变短，覆盖面减小） |
-| ROUGE-1-F | 0.0496 | 0.2041 | ↑ 约 4.1 倍 |
-| BLEU-1 | 0.0088 | 0.1406 | ↑ 约 16 倍 |
-| 平均输出长度 | 2838 tokens | 1098 tokens | ↓ 61% |
-| 平均响应时间 | 27.8 s | 12.0 s | ↓ 57% |
+| ROUGE-L-F | 0.0178 | **0.1529** | ↑ ~8.6× |
+| ROUGE-L-P | 0.0092 | 0.1752 | ↑ ~19× |
+| ROUGE-L-R | 0.3930 | 0.1922 | ↓ (shorter answers, less coverage) |
+| ROUGE-1-F | 0.0496 | 0.2041 | ↑ ~4.1× |
+| BLEU-1 | 0.0088 | 0.1406 | ↑ ~16× |
+| Avg. output length | 2,838 tokens | 1,098 tokens | ↓ 61% |
+| Avg. response time | 27.8 s | 12.0 s | ↓ 57% |
 
-原始模型会先输出大段思考过程，平均近 3000 个 token，召回率高但精确率不到 1%；微调后学会了像医生一样简短作答。
+The base model first produced a long reasoning trace — close to 3,000 tokens on average — giving high recall but precision under 1%. After fine-tuning it learned to answer briefly, the way a doctor would.
 
-训练配置：3000 步，有效 batch 16（约 0.5 个 epoch），RTX 5090 上耗时 4 小时 9 分，loss 从 4.1 降到 2.0 左右。
+Training configuration: 3,000 steps, effective batch size 16 (~0.5 epoch), 4 h 9 min on an RTX 5090; loss fell from 4.1 to about 2.0.
 
-### 多模态模型（化验单图片，162 张）
+### VL model (162 lab report images)
 
-训练 3 个 epoch（33 步），RTX 5090 上耗时 4 分 22 秒，loss 从 1.76 降到 0.09。从原配置训练 16 个 epoch，loss 降到 0.0003，有明显过拟合，因此改为 3 个 epoch。
+Trained for 3 epochs (33 steps) in 4 min 22 s on an RTX 5090; loss fell from 1.76 to 0.09. The original configuration of 16 epochs drove loss down to 0.0003 with clear overfitting, so training was reduced to 3 epochs.
 
-## 项目中遇到的问题与解决
+## Problems Encountered and Solutions
 
-### 1. 发现并修复数据泄露
+### 1. Finding and fixing data leakage
 
-预处理脚本用 `set` 合并问答，Python 字符串哈希每次运行都是随机的，所以每次生成的数据顺序不同。第一次生成的测试集，和我第二次重新生成的训练集来自两次不同的切分，导致评估用的 256 道题里有 **212 道（83%）** 出现在训练集中。改为使用同一次切分得到的训练集和测试集，重新跑基线，确认重叠为 0。
+The preprocessing script merged Q&A pairs with a `set`. Python string hashing is randomised on every run, so each run produced a different data order. The test set from my first run and the training set from my second run came from two different splits, and **212 of the 256 (83%)** evaluation questions turned out to be in the training set. I switched to a train and test set produced by the same split, re-ran the baseline, and confirmed zero overlap.
 
-### 2. 修复对话模板错误
+### 2. Fixing a chat template mismatch
 
-Unsloth 的 `apply_chat_template` 在未指定模板时默认使用 **Llama 3 格式**（`<|start_header_id|>`、`<|eot_id|>`），而 Qwen 使用 ChatML 格式（`<|im_start|>`、`<|im_end|>`）。训练和推理格式不一致，导致回答末尾出现 `<|eot_id|>` 乱码。改为按 Qwen 官方模板构造训练文本（包含空的 `<think></think>`），微调后的输出不再出现该问题。
+When no template is specified, Unsloth's `apply_chat_template` defaults to the **Llama 3 format** (`<|start_header_id|>`, `<|eot_id|>`), while Qwen uses ChatML (`<|im_start|>`, `<|im_end|>`). Training and inference formats did not match, so garbage `<|eot_id|>` tokens appeared at the end of answers. I rebuilt the training text following Qwen's official template (including an empty `<think></think>`), and the fine-tuned output no longer shows the problem.
 
-### 3. 评估提速 14.5 倍
+### 3. Speeding up evaluation 14.5×
 
-评估客户端串行发送请求，最初参数配置 vLLM `--max-num-seqs` 为 2，256 条预计需要 66 分钟。根据 vLLM 日志中的 KV Cache 容量，把服务端并发和客户端 `eval_batch_size` 都调到 32，评估时间降到 **4 分 33 秒**，整体吞吐量从约 157 tok/s 提升到约 2700 tok/s，ROUGE 分数几乎不变。
+The evaluation client sent requests one at a time, and vLLM `--max-num-seqs` was initially set to 2, so 256 samples were estimated to take 66 minutes. Based on the KV cache capacity reported in the vLLM logs, I raised both server concurrency and the client `eval_batch_size` to 32. Evaluation time dropped to **4 min 33 s**, overall throughput rose from ~157 tok/s to ~2,700 tok/s, and ROUGE scores were essentially unchanged.
 
-### 4. 双模型部署的显存分配
+### 4. VRAM allocation for dual-model serving
 
-在 32GB 的 RTX 5090 上同时部署两个模型时，多模态模型启动失败，日志显示可用 KV Cache 为 −0.01 GB。根据两次失败的缺口，反推出两个模型的权重加预热峰值合计约 27GB，接近显存上限。最终迁移到 96GB 的 RTX PRO 6000，两个服务各占 45% 显存。
+When deploying both models on a 32GB RTX 5090, the VL model failed to start; its log showed available KV cache of −0.01 GB. From the shortfall in two failed attempts, I worked out that the two models' weights plus warm-up peak came to about 27GB, close to the card's limit. I moved to a 96GB RTX PRO 6000, with each service using 45% of VRAM.
 
-## 微调后模型下载（已上传到ModelScope）
+## Fine-Tuned Models (published on ModelScope)
 
-| 模型 | 地址 |
+| Model | Link |
 |---|---|
-| 文本模型 | https://www.modelscope.cn/models/JingweiYang/phm-qwen35-4b-med-llm |
-| 多模态模型 | https://www.modelscope.cn/models/JingweiYang/phm-qwen35-4b-med-vl |
+| Text model | https://www.modelscope.cn/models/JingweiYang/phm-qwen35-4b-med-llm |
+| VL model | https://www.modelscope.cn/models/JingweiYang/phm-qwen35-4b-med-vl |
 
 
-## 免责声明
+## Disclaimer
 
-- 本项目为大模型微调与部署的学习实践项目，模型输出**不构成任何医疗建议**，不能替代专业医生的诊断。
-- 模型在识别和判断上可能出错，训练数据来自公开数据集 cMedQA2 和阿里云天池化验单数据集，部分标注可能存在错误。
-
+- This is a learning project in LLM fine-tuning and deployment. Model output **is not medical advice** and cannot replace diagnosis by a qualified doctor.
+- The models can make mistakes in recognition and judgement. Training data comes from the public cMedQA2 dataset and the Alibaba Cloud Tianchi lab report dataset, and some labels may be wrong.
