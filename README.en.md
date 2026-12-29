@@ -1,6 +1,6 @@
 # PHM Personal Health Manager: Lab Report Interpretation and Health Advice with Qwen3.5-4B
 
-**English** | [中文](README.zh-CN.md)
+**English** | [中文](README.md)
 
 ## Overview
 
