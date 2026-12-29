@@ -1,6 +1,6 @@
 # PHM 私人健康管家：基于 Qwen3.5-4B 的医学报告解读与健康建议
 
-[English](README.md) | **中文**
+[English](README.en.md) | **中文**
 
 ## 项目概述
 
